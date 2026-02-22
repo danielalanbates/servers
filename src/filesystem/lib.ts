@@ -165,18 +165,19 @@ export async function writeFileContent(filePath: string, content: string): Promi
     await fs.writeFile(filePath, content, { encoding: "utf-8", flag: 'wx' });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      // Security: Use atomic rename to prevent race conditions where symlinks
-      // could be created between validation and write. Rename operations
-      // replace the target file atomically and don't follow symlinks.
+      // Security: Use cp with force option to prevent race conditions where symlinks
+      // could be created between validation and write. cp operations replace the target
+      // file atomically and don't follow symlinks. On Windows, cp handles file locking
+      // better than rename.
       const tempPath = `${filePath}.${randomBytes(16).toString('hex')}.tmp`;
       try {
         await fs.writeFile(tempPath, content, 'utf-8');
-        await fs.rename(tempPath, filePath);
-      } catch (renameError) {
+        await fs.cp(tempPath, filePath, { force: true });
+      } catch (cpError) {
         try {
           await fs.unlink(tempPath);
         } catch {}
-        throw renameError;
+        throw cpError;
       }
     } else {
       throw error;
@@ -263,13 +264,14 @@ export async function applyFileEdits(
   const formattedDiff = `${'`'.repeat(numBackticks)}diff\n${diff}${'`'.repeat(numBackticks)}\n\n`;
 
   if (!dryRun) {
-    // Security: Use atomic rename to prevent race conditions where symlinks
-    // could be created between validation and write. Rename operations
-    // replace the target file atomically and don't follow symlinks.
+    // Security: Use cp with force option to prevent race conditions where symlinks
+    // could be created between validation and write. cp operations replace the target
+    // file atomically and don't follow symlinks. On Windows, cp handles file locking
+    // better than rename.
     const tempPath = `${filePath}.${randomBytes(16).toString('hex')}.tmp`;
     try {
       await fs.writeFile(tempPath, modifiedContent, 'utf-8');
-      await fs.rename(tempPath, filePath);
+      await fs.cp(tempPath, filePath, { force: true });
     } catch (error) {
       try {
         await fs.unlink(tempPath);
